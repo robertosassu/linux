@@ -30,7 +30,7 @@ Description:
 				 [obj_user=] [obj_role=] [obj_type=]]
 			option:	[digest_type=] [template=] [permit_directio]
 				[appraise_type=] [appraise_flag=]
-				[appraise_algos=] [keyrings=]
+				[appraise_algos=] [keyrings=] [digest_cache=]
 		  base:
 			func:= [BPRM_CHECK][MMAP_CHECK][CREDS_CHECK][FILE_CHECK][MODULE_CHECK]
 				[FIRMWARE_CHECK]
@@ -75,11 +75,23 @@ Description:
 			For example, "sha256,sha512" to only accept to appraise
 			files where the security.ima xattr was hashed with one
 			of these two algorithms.
+			digest_cache:= [data]
+			"data" means that the digest cache is used only
+			for file data measurement and/or appraisal. It can be
+			specified in rules with func= set to FILE_CHECK,
+			MMAP_CHECK, MMAP_CHECK_REQPROT, BPRM_CHECK, CREDS_CHECK,
+			FIRMWARE_CHECK or MODULE_CHECK, and in rules without
+			func=. In the latter case, the digest cache is used only
+			when the hook being evaluated is one of those listed.
 
 		  DIGEST_LIST_CHECK rules are evaluated with the credentials
 		  of the kernel worker reading the digest list, so subject
 		  conditions (uid=, euid=, subj_*=) do not match the task
 		  that triggered the read.
+
+		  PCRs of measure rules without digest_cache= must not overlap
+		  with PCRs of measure rules with digest_cache=, to avoid
+		  ambiguity in the measurement list.
 
 		  default policy:
 			# PROC_SUPER_MAGIC

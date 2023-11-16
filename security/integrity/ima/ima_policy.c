@@ -127,6 +127,7 @@ struct ima_rule_entry {
 	struct ima_rule_opt_list *keyrings; /* Measure keys added to these keyrings */
 	struct ima_rule_opt_list *label; /* Measure data grouped under this label */
 	struct ima_template_desc *template;
+	u64 digest_cache_usage;	/* Actions and purpose for which digest cache is allowed */
 };
 
 /*
@@ -740,6 +741,25 @@ static int get_subaction(struct ima_rule_entry *rule, enum ima_hooks func)
 	}
 }
 
+/* Filter IMA hooks that can use digest caches. */
+static bool ima_digest_cache_func_allowed(enum ima_hooks func)
+{
+	switch (func) {
+	/* Defer hook check for NONE func at match policy time. */
+	case NONE:
+	case FILE_CHECK:
+	case MMAP_CHECK:
+	case MMAP_CHECK_REQPROT:
+	case BPRM_CHECK:
+	case CREDS_CHECK:
+	case FIRMWARE_CHECK:
+	case MODULE_CHECK:
+		return true;
+	default:
+		return false;
+	}
+}
+
 /**
  * ima_match_policy - decision based on LSM and other conditions
  * @idmap: idmap of the mount the inode was found from
@@ -754,6 +774,7 @@ static int get_subaction(struct ima_rule_entry *rule, enum ima_hooks func)
  * @template_desc: the template that should be used for this rule
  * @func_data: func specific data, may be NULL
  * @allowed_algos: allowlist of hash algorithms for the IMA xattr
+ * @digest_cache_usage: Actions and purpose for which digest cache is allowed
  *
  * Measure decision based on func/mask/fsmagic and LSM(subj/obj/type)
  * conditions.
@@ -766,7 +787,8 @@ int ima_match_policy(struct mnt_idmap *idmap, struct inode *inode,
 		     const struct cred *cred, struct lsm_prop *prop,
 		     enum ima_hooks func, int mask, int flags, int *pcr,
 		     struct ima_template_desc **template_desc,
-		     const char *func_data, unsigned int *allowed_algos)
+		     const char *func_data, unsigned int *allowed_algos,
+		     u64 *digest_cache_usage)
 {
 	struct ima_rule_entry *entry;
 	int action = 0, actmask = flags | (flags << 1);
@@ -810,6 +832,9 @@ int ima_match_policy(struct mnt_idmap *idmap, struct inode *inode,
 
 		if (template_desc && entry->template)
 			*template_desc = entry->template;
+
+		if (digest_cache_usage && ima_digest_cache_func_allowed(func))
+			*digest_cache_usage |= entry->digest_cache_usage;
 
 		if (!actmask)
 			break;
@@ -1042,11 +1067,43 @@ void __init ima_init_policy(void)
 	ima_update_policy_flags();
 }
 
+static void ima_entry_update_pcr_mask(struct ima_rule_entry *entry,
+				      unsigned long *mask,
+				      unsigned long *mask_cache)
+{
+	unsigned long *mask_ptr;
+
+	if (entry->action != MEASURE)
+		return;
+
+	mask_ptr = (entry->digest_cache_usage & IMA_DIGEST_CACHE_MEASURE_DATA) ?
+		    mask_cache : mask;
+
+	*mask_ptr |= (entry->flags & IMA_PCR) ?
+		      BIT(entry->pcr) : BIT(CONFIG_IMA_MEASURE_PCR_IDX);
+}
+
 /* Make sure we have a valid policy, at least containing some rules. */
 int ima_check_policy(void)
 {
+	unsigned long pcr_mask = 0, pcr_mask_cache = 0;
+	struct ima_rule_entry *entry;
+
 	if (list_empty(&ima_temp_rules))
 		return -EINVAL;
+
+	/* Writers are serialized. */
+	list_for_each_entry(entry, &ima_policy_rules, list)
+		ima_entry_update_pcr_mask(entry, &pcr_mask, &pcr_mask_cache);
+
+	list_for_each_entry(entry, &ima_temp_rules, list)
+		ima_entry_update_pcr_mask(entry, &pcr_mask, &pcr_mask_cache);
+
+	if (pcr_mask & pcr_mask_cache) {
+		pr_err("Digest cache and non-digest cache rules must have non-overlapping PCRs\n");
+		return -EINVAL;
+	}
+
 	return 0;
 }
 
@@ -1102,7 +1159,7 @@ enum policy_opt {
 	Opt_digest_type,
 	Opt_appraise_type, Opt_appraise_flag, Opt_appraise_algos,
 	Opt_permit_directio, Opt_pcr, Opt_template, Opt_keyrings,
-	Opt_label, Opt_err
+	Opt_label, Opt_digest_cache, Opt_err
 };
 
 static const match_table_t policy_tokens = {
@@ -1153,6 +1210,7 @@ static const match_table_t policy_tokens = {
 	{Opt_template, "template=%s"},
 	{Opt_keyrings, "keyrings=%s"},
 	{Opt_label, "label=%s"},
+	{Opt_digest_cache, "digest_cache=%s"},
 	{Opt_err, NULL}
 };
 
@@ -1275,6 +1333,11 @@ static bool ima_validate_rule(struct ima_rule_entry *entry)
 		return false;
 
 	if (entry->action != MEASURE && entry->flags & IMA_PCR)
+		return false;
+
+	/* Digest caches can be used only for a subset of the IMA hooks. */
+	if (entry->digest_cache_usage &&
+	    !ima_digest_cache_func_allowed(entry->func))
 		return false;
 
 	if (entry->action != APPRAISE &&
@@ -1939,6 +2002,29 @@ static int ima_parse_rule(char *rule, struct ima_rule_entry *entry)
 						 &(template_desc->num_fields));
 			entry->template = template_desc;
 			break;
+		case Opt_digest_cache:
+			ima_log_string(ab, "digest_cache", args[0].from);
+
+			result = -EINVAL;
+
+			if (entry->digest_cache_usage)
+				break;
+
+			if (!strcmp(args[0].from, "data")) {
+				switch (entry->action) {
+				case MEASURE:
+					entry->digest_cache_usage |= IMA_DIGEST_CACHE_MEASURE_DATA;
+					result = 0;
+					break;
+				case APPRAISE:
+					entry->digest_cache_usage |= IMA_DIGEST_CACHE_APPRAISE_DATA;
+					result = 0;
+					break;
+				default:
+					break;
+				}
+			}
+			break;
 		case Opt_err:
 			ima_log_string(ab, "UNKNOWN", p);
 			result = -EINVAL;
@@ -2339,6 +2425,8 @@ int ima_policy_show(struct seq_file *m, void *v)
 		seq_puts(m, "digest_type=verity ");
 	if (entry->flags & IMA_PERMIT_DIRECTIO)
 		seq_puts(m, "permit_directio ");
+	if (entry->digest_cache_usage)
+		seq_puts(m, "digest_cache=data ");
 	rcu_read_unlock();
 	seq_puts(m, "\n");
 	return 0;
