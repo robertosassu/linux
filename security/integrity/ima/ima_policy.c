@@ -17,6 +17,7 @@
 #include <linux/slab.h>
 #include <linux/rculist.h>
 #include <linux/seq_file.h>
+#include <linux/build_bug.h>
 #include <linux/ima.h>
 
 #include "ima.h"
@@ -52,6 +53,12 @@
 
 #define INVALID_PCR(a) (((a) < 0) || \
 	(a) >= (sizeof_field(struct ima_iint_cache, measured_pcrs) * 8))
+
+#ifdef CONFIG_INTEGRITY_DIGEST_CACHE
+static_assert(CONFIG_IMA_DIGEST_CACHE_MEASURE_PCR_IDX !=
+	      CONFIG_IMA_MEASURE_PCR_IDX,
+	      "CONFIG_IMA_DIGEST_CACHE_MEASURE_PCR_IDX must differ from CONFIG_IMA_MEASURE_PCR_IDX");
+#endif
 
 static size_t max_rule_len;
 
@@ -935,6 +942,20 @@ static void add_rules(struct ima_rule_entry *entries, int count,
 
 	for (i = 0; i < count; i++) {
 		struct ima_rule_entry *entry;
+
+		if (IS_ENABLED(CONFIG_INTEGRITY_DIGEST_CACHE) &&
+		    entries[i].action == MEASURE && ima_digest_cache_measure &&
+		    ima_digest_cache_func_allowed(entries[i].func)) {
+			entries[i].digest_cache_usage |= IMA_DIGEST_CACHE_MEASURE_DATA;
+			entries[i].pcr = CONFIG_IMA_DIGEST_CACHE_MEASURE_PCR_IDX;
+			entries[i].flags |= IMA_PCR;
+		}
+
+		if (IS_ENABLED(CONFIG_INTEGRITY_DIGEST_CACHE) &&
+		    entries[i].action == APPRAISE &&
+		    ima_digest_cache_appraise &&
+		    ima_digest_cache_func_allowed(entries[i].func))
+			entries[i].digest_cache_usage |= IMA_DIGEST_CACHE_APPRAISE_DATA;
 
 		if (policy_rule & IMA_DEFAULT_POLICY)
 			list_add_tail(&entries[i].list, &ima_default_rules);

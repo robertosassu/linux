@@ -361,4 +361,16 @@ config IMA_INIT_LATE_SYNC
 	  initramfs through usermode helper calls such as request_module()
 	  during initcall must not be built-in. Otherwise, IMA may miss
 	  file measurements for them.
+
+config IMA_DIGEST_CACHE_MEASURE_PCR_IDX
+	int "PCR for Integrity Digest Cache based measurements" if INTEGRITY_DIGEST_CACHE
+	range 8 14
+	default 12
+	help
+	  This option determines the TPM PCR register index that IMA uses to
+	  maintain the integrity aggregate of the measurement list generated
+	  with the Integrity Digest Cache (different measurement style).
+	  It must be different from CONFIG_IMA_MEASURE_PCR_IDX.
+
+	  If unsure, use the default 12.
 endif

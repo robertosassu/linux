@@ -2397,11 +2397,15 @@ Kernel parameters
 			critical data.
 
 			The "digest_cache_measure" policy measures digest lists
-			into the default PCR.
+			into the default PCR, enables the digest cache to be
+			used for the other selected measure rules (if
+			compatible), and measures the files with digest not
+			found in the digest list into PCR 12 (changeable).
 
 			The "digest_cache_appraise" policy appraises digest
 			lists with IMA signatures or module-style appended
-			signatures.
+			signatures, and enables the digest cache to be used for
+			the other selected appraise rules (if compatible).
 
 	ima_tcb		[IMA] Deprecated.  Use ima_policy= instead.
 			Load a policy which meets the needs of the Trusted
