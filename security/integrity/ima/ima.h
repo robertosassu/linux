@@ -501,7 +501,7 @@ int ima_appraise_measurement(enum ima_hooks func, struct ima_iint_cache *iint,
 			     struct file *file, const unsigned char *filename,
 			     struct evm_ima_xattr_data *xattr_value,
 			     int xattr_len, const struct modsig *modsig,
-			     bool bprm_is_check);
+			     bool bprm_is_check, u8 digest_cache_mask);
 int ima_must_appraise(struct mnt_idmap *idmap, struct inode *inode,
 		      int mask, enum ima_hooks func);
 void ima_update_xattr(struct ima_iint_cache *iint, struct file *file);
@@ -527,7 +527,8 @@ static inline int ima_appraise_measurement(enum ima_hooks func,
 					   struct evm_ima_xattr_data *xattr_value,
 					   int xattr_len,
 					   const struct modsig *modsig,
-					   bool bprm_is_check)
+					   bool bprm_is_check,
+					   u8 digest_cache_mask)
 {
 	return INTEGRITY_UNKNOWN;
 }

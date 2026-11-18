@@ -86,6 +86,58 @@ bool ima_digest_cache_lookup_measured(struct file *file,
 }
 
 /**
+ * ima_digest_cache_set_appraised - Set digest cache as appraised
+ * @file: File being evaluated (digest list)
+ * @iint: Inode integrity metadata
+ *
+ * Set the digest cache as appraised, and if appraisal was done with a
+ * signature.
+ */
+void ima_digest_cache_set_appraised(struct file *file,
+				    struct ima_iint_cache *iint)
+{
+	u8 appraise_mask = BIT(IMA_DIGEST_CACHE_APPRAISED);
+
+	if (test_bit(IMA_DIGSIG, &iint->atomic_flags))
+		appraise_mask |= BIT(IMA_DIGEST_CACHE_APPRAISED_SIG);
+
+	/*
+	 * If it fails, it is not critical, IMA will fall back to
+	 * appraisal without a digest cache.
+	 */
+	(void)digest_cache_verif_set(file, PROVIDER_APPRAISE, &appraise_mask,
+				     sizeof(appraise_mask), GFP_KERNEL);
+}
+
+/**
+ * ima_digest_cache_lookup_appraised - Lookup digest in appraised digest cache
+ * @file: File being evaluated
+ * @iint: Inode integrity metadata
+ *
+ * Lookup the file digest by calling ima_digest_cache_lookup(). Then, check
+ * if the digest cache is marked as appraised and return the digest cache
+ * appraisal mask from the digest cache.
+ *
+ * Return: The digest cache appraisal mask on success, zero otherwise.
+ */
+u8 ima_digest_cache_lookup_appraised(struct file *file,
+				     struct ima_iint_cache *iint)
+{
+	u8 appraise_mask = 0;
+	int ret;
+
+	ima_digest_cache_lookup(file, iint);
+
+	ret = digest_cache_verif_read(iint->digest_cache_serial,
+				      PROVIDER_APPRAISE, &appraise_mask,
+				      sizeof(appraise_mask), 0);
+	if (ret != sizeof(appraise_mask) || !appraise_mask)
+		return 0;
+
+	return appraise_mask;
+}
+
+/**
  * ima_digest_cache_check - Check if digest cache must be revalidated
  * @file: File being evaluated
  * @iint: Inode integrity metadata
@@ -93,7 +145,8 @@ bool ima_digest_cache_lookup_measured(struct file *file,
  * Check if the digest cache with serial in the inode integrity metadata must be
  * revalidated. If it must be revalidated, clear the PCRs in
  * iint->measured_pcrs that were set due to matching a digest in a digest cache,
- * and clear the digest cache serial and PCR mask.
+ * clear the digest cache serial and PCR mask, and reset the cache appraisal
+ * results.
  */
 void ima_digest_cache_check(struct file *file, struct ima_iint_cache *iint)
 {
@@ -109,6 +162,10 @@ void ima_digest_cache_check(struct file *file, struct ima_iint_cache *iint)
 		return;
 
 	iint->measured_pcrs &= ~iint->measured_pcrs_cache;
+	iint->flags &= ~(IMA_APPRAISE | IMA_APPRAISED |
+			 IMA_APPRAISE_SUBMASK | IMA_APPRAISED_SUBMASK |
+			 IMA_NONACTION_RULE_FLAGS);
+
 	ima_digest_cache_put(iint);
 }
 

@@ -274,6 +274,7 @@ static int process_measurement(struct file *file, const struct cred *cred,
 	enum hash_algo hash_algo;
 	unsigned int allowed_algos = 0;
 	u64 digest_cache_usage = 0ULL;
+	u8 digest_cache_mask = 0;
 
 	if (!ima_policy_flag || !S_ISREG(inode->i_mode))
 		return 0;
@@ -450,11 +451,22 @@ static int process_measurement(struct file *file, const struct cred *cred,
 	if (rc == 0 && (action & IMA_APPRAISE_SUBMASK)) {
 		rc = ima_check_blacklist(iint, modsig, pcr);
 		if (rc != -EPERM) {
+			/* Early digest lookup to not be inside inode lock. */
+			if ((digest_cache_usage &
+			    IMA_DIGEST_CACHE_APPRAISE_DATA) &&
+			    xattr_len <= 0 && !modsig &&
+			    !(file->f_mode & FMODE_CREATED) &&
+			    !(iint->flags & IMA_NEW_FILE))
+				digest_cache_mask =
+					ima_digest_cache_lookup_appraised(file,
+									  iint);
+
 			inode_lock(inode);
 			rc = ima_appraise_measurement(func, iint, file,
 						      pathname, xattr_value,
 						      xattr_len, modsig,
-						      bprm_is_check);
+						      bprm_is_check,
+						      digest_cache_mask);
 			inode_unlock(inode);
 		}
 		if (!rc)
@@ -483,6 +495,8 @@ out_locked:
 	if (!rc && func == DIGEST_LIST_CHECK) {
 		if (iint->flags & IMA_MEASURED)
 			ima_digest_cache_set_measured(file);
+		if (iint->flags & IMA_APPRAISED)
+			ima_digest_cache_set_appraised(file, iint);
 	}
 	mutex_unlock(&iint->mutex);
 	kfree(xattr_value);

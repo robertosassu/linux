@@ -13,6 +13,10 @@
 #include <linux/digest_cache.h>
 
 #define PROVIDER_MEASURE "ima-measure"
+#define PROVIDER_APPRAISE "ima-appraise"
+
+#define IMA_DIGEST_CACHE_APPRAISED	0
+#define IMA_DIGEST_CACHE_APPRAISED_SIG	1
 
 struct ima_iint_cache;
 
@@ -20,6 +24,10 @@ struct ima_iint_cache;
 void ima_digest_cache_set_measured(struct file *file);
 bool ima_digest_cache_lookup_measured(struct file *file,
 				      struct ima_iint_cache *iint, int pcr);
+void ima_digest_cache_set_appraised(struct file *file,
+				    struct ima_iint_cache *iint);
+u8 ima_digest_cache_lookup_appraised(struct file *file,
+				     struct ima_iint_cache *iint);
 void ima_digest_cache_check(struct file *file, struct ima_iint_cache *iint);
 void ima_digest_cache_put(struct ima_iint_cache *iint);
 
@@ -33,6 +41,17 @@ static inline bool ima_digest_cache_lookup_measured(struct file *file,
 						    int pcr)
 {
 	return false;
+}
+
+static inline void ima_digest_cache_set_appraised(struct file *file,
+						  struct ima_iint_cache *iint)
+{
+}
+
+static inline u8 ima_digest_cache_lookup_appraised(struct file *file,
+						   struct ima_iint_cache *iint)
+{
+	return 0;
 }
 
 static inline void ima_digest_cache_check(struct file *file,

@@ -452,6 +452,42 @@ int ima_check_blacklist(struct ima_iint_cache *iint,
 }
 
 /*
+ * digest_cache_verify - appraise file measurement by digest cache
+ *
+ * Call evm_verifyxattr() to verify that the file meets the EVM metadata
+ * requirements. Then, with the digest cache appraisal mask passed as argument
+ * check if the IMA policy requirements are satisfied, set IMA_DIGSIG if
+ * a signature is required and the digest list was appraised with a
+ * signature, and return the appraisal result.
+ *
+ * Return: The digest cache appraise status.
+ */
+static enum integrity_status digest_cache_verify(struct file *file,
+						 struct ima_iint_cache *iint,
+						 u8 digest_cache_mask)
+{
+	enum integrity_status status = INTEGRITY_UNKNOWN, evm_status;
+
+	evm_status = evm_verifyxattr(file_dentry(file), XATTR_NAME_IMA,
+				     NULL, 0);
+	if (evm_status != INTEGRITY_PASS &&
+	    evm_status != INTEGRITY_PASS_IMMUTABLE &&
+	    evm_status != INTEGRITY_UNKNOWN)
+		return status;
+
+	if (iint->flags & IMA_DIGSIG_REQUIRED) {
+		if (!(digest_cache_mask & BIT(IMA_DIGEST_CACHE_APPRAISED_SIG)))
+			return status;
+
+		set_bit(IMA_DIGSIG, &iint->atomic_flags);
+	} else if (!(digest_cache_mask & BIT(IMA_DIGEST_CACHE_APPRAISED))) {
+		return status;
+	}
+
+	return INTEGRITY_PASS;
+}
+
+/*
  * ima_appraise_measurement - appraise file measurement
  *
  * Call evm_verifyxattr() to verify the integrity of 'security.ima'.
@@ -463,7 +499,7 @@ int ima_appraise_measurement(enum ima_hooks func, struct ima_iint_cache *iint,
 			     struct file *file, const unsigned char *filename,
 			     struct evm_ima_xattr_data *xattr_value,
 			     int xattr_len, const struct modsig *modsig,
-			     bool bprm_is_check)
+			     bool bprm_is_check, u8 digest_cache_mask)
 {
 	static const char op[] = "appraise_data";
 	int audit_msgno = AUDIT_INTEGRITY_DATA;
@@ -474,8 +510,11 @@ int ima_appraise_measurement(enum ima_hooks func, struct ima_iint_cache *iint,
 	int rc = xattr_len;
 	bool try_modsig = iint->flags & IMA_MODSIG_ALLOWED && modsig;
 
-	/* If not appraising a modsig, we need an xattr. */
-	if (!(inode->i_opflags & IOP_XATTR) && !try_modsig)
+	/*
+	 * If not appraising a modsig or with a digest cache, we need an xattr.
+	 */
+	if (!(inode->i_opflags & IOP_XATTR) && !try_modsig &&
+	    !digest_cache_mask)
 		return INTEGRITY_UNKNOWN;
 
 	/*
@@ -488,7 +527,10 @@ int ima_appraise_measurement(enum ima_hooks func, struct ima_iint_cache *iint,
 	if (bprm_is_check)
 		audit_msgno = AUDIT_INTEGRITY_USERSPACE;
 
-	/* If reading the xattr failed and there's no modsig, error out. */
+	/*
+	 * If reading the xattr failed and there's no modsig/digest cache match,
+	 * error out.
+	 */
 	if (rc <= 0 && !try_modsig) {
 		if (rc && rc != -ENODATA)
 			goto out;
@@ -509,6 +551,14 @@ int ima_appraise_measurement(enum ima_hooks func, struct ima_iint_cache *iint,
 		    (!(iint->flags & IMA_DIGSIG_REQUIRED) ||
 		     (inode->i_size == 0)))
 			status = INTEGRITY_PASS;
+
+		if (status != INTEGRITY_PASS && digest_cache_mask &&
+		    digest_cache_verify(file, iint,
+					digest_cache_mask) == INTEGRITY_PASS) {
+			status = INTEGRITY_PASS;
+			rc = 0;
+		}
+
 		goto out;
 	}
 
