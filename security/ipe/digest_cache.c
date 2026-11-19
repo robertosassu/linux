@@ -7,6 +7,7 @@
  * Integrate IPE with the Integrity Digest Cache.
  */
 
+#include <linux/rcupdate.h>
 #include <linux/fsverity.h>
 #include <linux/digest_cache.h>
 
@@ -59,4 +60,80 @@ void ipe_digest_cache_set_verif(struct file *file,
 	 */
 	digest_cache_verif_set(file, IPE_VERIF_ID, &verif, sizeof(verif),
 			       GFP_KERNEL);
+}
+
+/**
+ * ipe_policy_uses_digest_cache - Check if the active policy needs lookups
+ *
+ * Return: True if the active policy has digest cache properties, false
+ *	   otherwise.
+ */
+static bool ipe_policy_uses_digest_cache(void)
+{
+	struct ipe_policy *pol;
+	bool used = false;
+
+	rcu_read_lock();
+	pol = rcu_dereference(ipe_active_policy);
+	if (pol)
+		used = pol->parsed->digest_cache_used;
+	rcu_read_unlock();
+
+	return used;
+}
+
+/**
+ * ipe_digest_cache_build_ctx - Search the fs-verity digest of a file
+ * @ctx: Evaluation context being built
+ *
+ * Search the fs-verity digest of the file being evaluated and, if it is
+ * found in a digest cache with IPE verification data, copy the latter to
+ * @ctx.
+ *
+ * Must be called with a file, in process context, outside RCU, and without
+ * holding the inode lock of the file or mmap_lock.
+ */
+void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx)
+{
+	u8 digest[FS_VERITY_MAX_DIGEST_SIZE];
+	struct ipe_digest_list_verif verif;
+	enum hash_algo algo;
+	ssize_t ret;
+	u64 serial;
+
+	/*
+	 * mmap_lock is held in file_mprotect. Also, digests of digest lists
+	 * are not searched in digest caches.
+	 */
+	if (ctx->hook == IPE_HOOK_MPROTECT || ctx->op == IPE_OP_DIGEST_LIST)
+		return;
+
+	if (!ipe_policy_uses_digest_cache())
+		return;
+
+	if (!fsverity_get_digest((struct inode *)ctx->ino, digest, NULL, &algo))
+		return;
+
+	serial = digest_cache_lookup_digest((struct file *)ctx->file, digest,
+					    algo, DIGEST_CACHE_TYPE_FSVERITY);
+	if (!serial)
+		return;
+
+	/*
+	 * Fails if IPE did not allow reading the digest list, or if the digest
+	 * cache was freed meanwhile, handled as not found.
+	 */
+	ret = digest_cache_verif_read(serial, IPE_VERIF_ID, &verif,
+				      sizeof(verif), 0);
+	if (ret != sizeof(verif))
+		return;
+
+	if ((verif.flags & BIT(IPE_DIGEST_LIST_FSVERITY)) &&
+	    verif.algo >= HASH_ALGO__LAST)
+		return;
+
+	ctx->dlist.found = true;
+	ctx->dlist.flags = verif.flags;
+	ctx->dlist.algo = verif.algo;
+	memcpy(ctx->dlist.digest, verif.digest, sizeof(ctx->dlist.digest));
 }

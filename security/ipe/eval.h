@@ -37,6 +37,22 @@ struct ipe_inode {
 };
 #endif /* CONFIG_IPE_PROP_FS_VERITY_BUILTIN_SIG */
 
+#ifdef CONFIG_IPE_PROP_DIGEST_CACHE
+/**
+ * struct ipe_digest_list - Digest list where the file digest was found
+ * @found: Digest found in a digest cache with IPE verification data
+ * @flags: Properties of the digest list (IPE_DIGEST_LIST_*)
+ * @algo: Algorithm of the fs-verity digest of the digest list
+ * @digest: fs-verity digest of the digest list
+ */
+struct ipe_digest_list {
+	bool found;
+	u8 flags;
+	enum hash_algo algo;
+	u8 digest[FS_VERITY_MAX_DIGEST_SIZE];
+};
+#endif /* CONFIG_IPE_PROP_DIGEST_CACHE */
+
 struct ipe_eval_ctx {
 	enum ipe_op_type op;
 	enum ipe_hook_type hook;
@@ -52,6 +68,9 @@ struct ipe_eval_ctx {
 #ifdef CONFIG_IPE_PROP_FS_VERITY_BUILTIN_SIG
 	const struct ipe_inode *ipe_inode;
 #endif /* CONFIG_IPE_PROP_FS_VERITY_BUILTIN_SIG */
+#ifdef CONFIG_IPE_PROP_DIGEST_CACHE
+	struct ipe_digest_list dlist;
+#endif /* CONFIG_IPE_PROP_DIGEST_CACHE */
 };
 
 enum ipe_match {

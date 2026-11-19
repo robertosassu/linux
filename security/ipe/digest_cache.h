@@ -23,10 +23,15 @@
 #ifdef CONFIG_IPE_PROP_DIGEST_CACHE
 void ipe_digest_cache_set_verif(struct file *file,
 				const struct ipe_eval_ctx *const ctx);
+void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx);
 #else
 static inline void
 ipe_digest_cache_set_verif(struct file *file,
 			   const struct ipe_eval_ctx *const ctx)
+{
+}
+
+static inline void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx)
 {
 }
 #endif /* CONFIG_IPE_PROP_DIGEST_CACHE */

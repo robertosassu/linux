@@ -17,6 +17,7 @@
 #include "policy.h"
 #include "audit.h"
 #include "digest.h"
+#include "digest_cache.h"
 
 struct ipe_policy __rcu *ipe_active_policy;
 bool success_audit;
@@ -105,6 +106,7 @@ void ipe_build_eval_ctx(struct ipe_eval_ctx *ctx,
 		ino = d_real_inode(file->f_path.dentry);
 		build_ipe_bdev_ctx(ctx, ino);
 		build_ipe_inode_ctx(ctx, ino);
+		ipe_digest_cache_build_ctx(ctx);
 	}
 }
 
@@ -269,6 +271,96 @@ static bool evaluate_fsv_sig_true(const struct ipe_eval_ctx *const ctx)
 }
 #endif /* CONFIG_IPE_PROP_FS_VERITY_BUILTIN_SIG */
 
+#ifdef CONFIG_IPE_PROP_DIGEST_CACHE
+/**
+ * evaluate_dig_cache_fsverity_digest() - Evaluate @ctx against
+ *					  dig_cache_fsverity_digest property.
+ * @ctx: Supplies a pointer to the context being evaluated.
+ * @p: Supplies a pointer to the property being evaluated.
+ *
+ * Return:
+ * * %true	- The fs-verity digest of the file was found in a digest cache,
+ *		  and the fs-verity digest of the digest list matches @p (if
+ *		  @p has a value)
+ * * %false	- The current @ctx doesn't match the @p
+ */
+static bool
+evaluate_dig_cache_fsverity_digest(const struct ipe_eval_ctx *const ctx,
+				struct ipe_prop *p)
+{
+	struct digest_info info;
+
+	if (!ctx->dlist.found)
+		return false;
+
+	/* ANY. */
+	if (!p->value)
+		return true;
+
+	if (!(ctx->dlist.flags & BIT(IPE_DIGEST_LIST_FSVERITY)))
+		return false;
+
+	info.alg = hash_algo_name[ctx->dlist.algo];
+	info.digest = ctx->dlist.digest;
+	info.digest_len = hash_digest_size[ctx->dlist.algo];
+
+	return ipe_digest_eval(p->value, &info);
+}
+#else
+static bool
+evaluate_dig_cache_fsverity_digest(const struct ipe_eval_ctx *const ctx,
+				struct ipe_prop *p)
+{
+	return false;
+}
+#endif /* CONFIG_IPE_PROP_DIGEST_CACHE */
+
+#if defined(CONFIG_IPE_PROP_DIGEST_CACHE) && \
+    defined(CONFIG_IPE_PROP_FS_VERITY_BUILTIN_SIG)
+/**
+ * evaluate_dig_cache_fsverity_sig_false() - Evaluate @ctx against
+ *					     dig_cache_fsverity_signature=FALSE.
+ * @ctx: Supplies a pointer to the context being evaluated.
+ *
+ * Return:
+ * * %true	- The current @ctx match the property
+ * * %false	- The current @ctx doesn't match the property
+ */
+static bool
+evaluate_dig_cache_fsverity_sig_false(const struct ipe_eval_ctx *const ctx)
+{
+	return !ctx->dlist.found ||
+	       !(ctx->dlist.flags & BIT(IPE_DIGEST_LIST_FSVERITY_SIGNED));
+}
+
+/**
+ * evaluate_dig_cache_fsverity_sig_true() - Evaluate @ctx against
+ *					    dig_cache_fsverity_signature=TRUE.
+ * @ctx: Supplies a pointer to the context being evaluated.
+ *
+ * Return:
+ * * %true	- The current @ctx match the property
+ * * %false	- The current @ctx doesn't match the property
+ */
+static bool
+evaluate_dig_cache_fsverity_sig_true(const struct ipe_eval_ctx *const ctx)
+{
+	return !evaluate_dig_cache_fsverity_sig_false(ctx);
+}
+#else
+static bool
+evaluate_dig_cache_fsverity_sig_false(const struct ipe_eval_ctx *const ctx)
+{
+	return false;
+}
+
+static bool
+evaluate_dig_cache_fsverity_sig_true(const struct ipe_eval_ctx *const ctx)
+{
+	return false;
+}
+#endif
+
 /**
  * evaluate_property() - Analyze @ctx against a rule property.
  * @ctx: Supplies a pointer to the context to be evaluated.
@@ -301,6 +393,12 @@ static bool evaluate_property(const struct ipe_eval_ctx *const ctx,
 		return evaluate_fsv_sig_false(ctx);
 	case IPE_PROP_FSV_SIG_TRUE:
 		return evaluate_fsv_sig_true(ctx);
+	case IPE_PROP_DIG_CACHE_FSVERITY_DIGEST:
+		return evaluate_dig_cache_fsverity_digest(ctx, p);
+	case IPE_PROP_DIG_CACHE_FSVERITY_SIG_FALSE:
+		return evaluate_dig_cache_fsverity_sig_false(ctx);
+	case IPE_PROP_DIG_CACHE_FSVERITY_SIG_TRUE:
+		return evaluate_dig_cache_fsverity_sig_true(ctx);
 	default:
 		return false;
 	}
