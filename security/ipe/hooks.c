@@ -162,8 +162,7 @@ int ipe_kernel_read_file(struct file *file, enum kernel_read_file_id id,
 		op = IPE_OP_X509;
 		break;
 	case READING_DIGEST_LIST:
-		/* No dedicated operation yet, use the global default action. */
-		op = IPE_OP_INVALID;
+		op = IPE_OP_DIGEST_LIST;
 		break;
 	default:
 		op = IPE_OP_INVALID;
