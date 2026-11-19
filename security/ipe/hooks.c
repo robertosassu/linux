@@ -15,6 +15,7 @@
 #include "hooks.h"
 #include "eval.h"
 #include "digest.h"
+#include "digest_cache.h"
 
 /**
  * ipe_bprm_check_security() - ipe security hook function for bprm check.
@@ -140,6 +141,7 @@ int ipe_kernel_read_file(struct file *file, enum kernel_read_file_id id,
 {
 	struct ipe_eval_ctx ctx = IPE_EVAL_CTX_INIT;
 	enum ipe_op_type op;
+	int rc;
 
 	switch (id) {
 	case READING_FIRMWARE:
@@ -170,7 +172,13 @@ int ipe_kernel_read_file(struct file *file, enum kernel_read_file_id id,
 	}
 
 	ipe_build_eval_ctx(&ctx, file, op, IPE_HOOK_KERNEL_READ);
-	return ipe_evaluate_event(&ctx);
+	rc = ipe_evaluate_event(&ctx);
+
+	/* The digest cache is not created if the read is denied. */
+	if (!rc && op == IPE_OP_DIGEST_LIST)
+		ipe_digest_cache_set_verif(file, &ctx);
+
+	return rc;
 }
 
 /**
