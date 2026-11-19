@@ -53,6 +53,38 @@ static const struct policy_case policy_cases[] = {
 		"various whitespaces and nested default",
 	},
 	{
+		"policy_name=digest_list policy_version=0.0.0\n"
+		"DEFAULT action=ALLOW\n"
+		"DEFAULT op=DIGEST_LIST action=DENY\n"
+		"op=DIGEST_LIST fsverity_signature=TRUE action=ALLOW\n",
+		0,
+		"digest list operation",
+	},
+	{
+		"policy_name=dig_cache policy_version=0.0.0\n"
+		"DEFAULT action=ALLOW\n"
+		"op=EXECUTE dig_cache_fsverity_digest=ANY action=ALLOW\n"
+		"op=EXECUTE dig_cache_fsverity_digest=sha256:fd88f2b8824e197f850bf4c5109bea5cf0ee38104f710843bb72da796ba5af9e action=ALLOW\n"
+		"op=EXECUTE dig_cache_fsverity_signature=TRUE action=ALLOW\n"
+		"op=EXECUTE dig_cache_fsverity_digest=ANY dig_cache_fsverity_signature=FALSE action=DENY\n",
+		0,
+		"dig_cache properties",
+	},
+	{
+		"policy_name=dig_cache policy_version=0.0.0\n"
+		"DEFAULT action=ALLOW\n"
+		"op=DIGEST_LIST dig_cache_fsverity_digest=ANY action=ALLOW\n",
+		-EBADMSG,
+		"dig_cache properties with digest list operation",
+	},
+	{
+		"policy_name=dig_cache policy_version=0.0.0\n"
+		"DEFAULT action=ALLOW\n"
+		"op=EXECUTE dig_cache_fsverity_digest=1c0d7ee1f8343b7fbe418378e8eb22c061d7dec7 action=ALLOW\n",
+		-EBADMSG,
+		"dig_cache old-style digest",
+	},
+	{
 		"policy_name=boot_verified policy_version=-1236.0.0\n"
 		"DEFAULT\taction=ALLOW\n",
 		-EINVAL,

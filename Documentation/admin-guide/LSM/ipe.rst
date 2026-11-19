@@ -559,7 +559,9 @@ policy. Two properties are built-into the policy parser: 'op' and 'action'.
 The other properties are used to restrict immutable security properties
 about the files being evaluated. Currently those properties are:
 '``boot_verified``', '``dmverity_signature``', '``dmverity_roothash``',
-'``fsverity_signature``', '``fsverity_digest``'. A description of all
+'``fsverity_signature``', '``fsverity_digest``',
+'``dig_cache_fsverity_digest``', '``dig_cache_fsverity_signature``'.
+A description of all
 properties supported by IPE are listed below:
 
 op
@@ -602,6 +604,11 @@ as the first token. IPE supports the following operations:
 
       Controls loading IMA certificates through the Kconfigs,
       ``CONFIG_IMA_X509_PATH`` and ``CONFIG_EVM_X509_PATH``.
+
+   ``DIGEST_LIST``:
+
+      Controls reading digest lists by the Integrity Digest Cache, to
+      create the digest caches its users search file digests in.
 
 action
 ~~~~~~
@@ -713,6 +720,59 @@ fsverity_signature
 
       fsverity_signature=(TRUE|FALSE)
 
+dig_cache_fsverity_digest
+~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   This property can be utilized for authorization of fs-verity enabled
+   files, without listing their digests in the policy. With the value
+   ``ANY``, it evaluates to TRUE if the Integrity Digest Cache finds the
+   fs-verity digest of the file in the digest list it selects for the file,
+   and IPE allowed reading that digest list (``op=DIGEST_LIST``). In this
+   case, the ``op=DIGEST_LIST`` rules establish which digest lists are
+   trusted, with any of the other properties.
+
+   With a digest value, the property in addition requires the digest list
+   to be fs-verity enabled, with the specified fs-verity digest. In this
+   case, the rule selects the trusted digest list by itself.
+
+   The digest caches are recreated when a new policy that may decide
+   differently on ``op=DIGEST_LIST`` becomes active, and when switching from
+   permissive to enforce mode, so that the digest list reads are evaluated
+   again with the active policy.
+
+   The property is never evaluated on the file as a fallback. It cannot be
+   used with ``op=DIGEST_LIST``, and always evaluates to FALSE when execute
+   permission is added to an existing mapping (``mprotect()``), since the
+   digest lookup cannot be done there. It depends on
+   ``INTEGRITY_DIGEST_CACHE`` and is controlled by the
+   ``IPE_PROP_DIGEST_CACHE`` config option, it will be automatically
+   selected when ``SECURITY_IPE``, ``FS_VERITY`` and
+   ``INTEGRITY_DIGEST_CACHE`` are all enabled.
+   The format of this property is::
+
+      dig_cache_fsverity_digest=ANY
+      dig_cache_fsverity_digest=DigestName:HexadecimalString
+
+   The supported DigestNames are the same as for ``fsverity_digest``.
+
+dig_cache_fsverity_signature
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+   This property is like ``fsverity_signature``, but it is evaluated on the
+   digest list where the Integrity Digest Cache found the fs-verity digest
+   of the file, instead of on the file itself. It can be utilized for
+   authorization of fs-verity enabled files whose fs-verity digest is in a
+   digest list verified by fs-verity's built-in signature mechanism, without
+   requiring the files to be signed. If the digest is not found, or the
+   digest list is not fs-verity enabled, the property evaluates as for a
+   file that is not fs-verity enabled.
+
+   The same restrictions of ``dig_cache_fsverity_digest`` apply. In
+   addition, it depends on ``FS_VERITY_BUILTIN_SIGNATURES``.
+   The format of this property is::
+
+      dig_cache_fsverity_signature=(TRUE|FALSE)
+
 Policy Examples
 ---------------
 
@@ -787,6 +847,34 @@ Allow execution of a specific fs-verity file
    DEFAULT action=DENY
 
    op=EXECUTE fsverity_digest=sha256:fd88f2b8824e197f850bf4c5109bea5cf0ee38104f710843bb72da796ba5af9e action=ALLOW
+
+Allow execution of files in digest lists allowed by op=DIGEST_LIST
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+   policy_name=Allow_Trusted_Digest_Lists policy_version=0.0.0
+   DEFAULT action=ALLOW
+
+   DEFAULT op=DIGEST_LIST action=DENY
+   op=DIGEST_LIST boot_verified=TRUE action=ALLOW
+   op=DIGEST_LIST dmverity_signature=TRUE action=ALLOW
+   op=DIGEST_LIST fsverity_signature=TRUE action=ALLOW
+
+   DEFAULT op=EXECUTE action=DENY
+   op=EXECUTE dig_cache_fsverity_digest=ANY action=ALLOW
+
+Allow execution of files in selected fs-verity digest lists
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+::
+
+   policy_name=Allow_Selected_FSVerity_Digest_Lists policy_version=0.0.0
+   DEFAULT action=ALLOW
+
+   DEFAULT op=EXECUTE action=DENY
+   op=EXECUTE dig_cache_fsverity_digest=sha256:fd88f2b8824e197f850bf4c5109bea5cf0ee38104f710843bb72da796ba5af9e action=ALLOW
+   op=EXECUTE dig_cache_fsverity_signature=TRUE action=ALLOW
 
 Additional Information
 ----------------------
