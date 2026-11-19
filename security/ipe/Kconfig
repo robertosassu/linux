@@ -104,7 +104,11 @@ config IPE_PROP_DIGEST_CACHE
 	  Integrity Digest Cache, by recording in the digest caches that
 	  IPE allowed reading the digest lists they are created from,
 	  the fs-verity digest of the digest lists, and whether their
-	  fs-verity builtin signature was verified.
+	  fs-verity builtin signature was verified. It also enables the
+	  'dig_cache_fsverity_digest' and 'dig_cache_fsverity_signature'
+	  properties within IPE policies, to search the fs-verity digest
+	  of the file in the Integrity Digest Cache, and to evaluate the
+	  digest list where it is found.
 
 	  If unsure, answer Y.
 

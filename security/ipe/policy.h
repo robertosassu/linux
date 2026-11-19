@@ -40,6 +40,9 @@ enum ipe_prop_type {
 	IPE_PROP_FSV_DIGEST,
 	IPE_PROP_FSV_SIG_FALSE,
 	IPE_PROP_FSV_SIG_TRUE,
+	IPE_PROP_DIG_CACHE_FSVERITY_DIGEST,
+	IPE_PROP_DIG_CACHE_FSVERITY_SIG_FALSE,
+	IPE_PROP_DIG_CACHE_FSVERITY_SIG_TRUE,
 	__IPE_PROP_MAX
 };
 
@@ -74,6 +77,8 @@ struct ipe_parsed_policy {
 	enum ipe_action_type global_default_action;
 
 	struct ipe_op_table rules[__IPE_OP_MAX];
+
+	bool digest_cache_used;
 };
 
 struct ipe_policy {

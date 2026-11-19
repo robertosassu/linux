@@ -63,6 +63,9 @@ static const char *const audit_prop_names[__IPE_PROP_MAX] = {
 	"fsverity_digest=",
 	"fsverity_signature=FALSE",
 	"fsverity_signature=TRUE",
+	"dig_cache_fsverity_digest=",
+	"dig_cache_fsverity_signature=FALSE",
+	"dig_cache_fsverity_signature=TRUE",
 };
 
 /**
@@ -88,6 +91,25 @@ static void audit_fsv_digest(struct audit_buffer *ab, const void *d)
 }
 
 /**
+ * audit_dig_cache_fsverity_digest() - audit the digest of a
+ *				       dig_cache_fsverity_digest property.
+ * @ab: Supplies a pointer to the audit_buffer to append to.
+ * @d: Supplies a pointer to the digest structure, NULL for any digest list.
+ */
+static void audit_dig_cache_fsverity_digest(struct audit_buffer *ab,
+					 const void *d)
+{
+	audit_log_format(ab, "%s",
+			 audit_prop_names[IPE_PROP_DIG_CACHE_FSVERITY_DIGEST]);
+	if (!d) {
+		audit_log_format(ab, "ANY");
+		return;
+	}
+
+	ipe_digest_audit(ab, d);
+}
+
+/**
  * audit_rule() - audit an IPE policy rule.
  * @ab: Supplies a pointer to the audit_buffer to append to.
  * @r: Supplies a pointer to the ipe_rule to approximate a string form for.
@@ -105,6 +127,9 @@ static void audit_rule(struct audit_buffer *ab, const struct ipe_rule *r)
 			break;
 		case IPE_PROP_FSV_DIGEST:
 			audit_fsv_digest(ab, ptr->value);
+			break;
+		case IPE_PROP_DIG_CACHE_FSVERITY_DIGEST:
+			audit_dig_cache_fsverity_digest(ab, ptr->value);
 			break;
 		default:
 			audit_log_format(ab, "%s", audit_prop_names[ptr->type]);

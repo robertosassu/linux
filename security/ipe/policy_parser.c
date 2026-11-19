@@ -282,6 +282,9 @@ static const match_table_t property_tokens = {
 	{IPE_PROP_FSV_DIGEST,		"fsverity_digest=%s"},
 	{IPE_PROP_FSV_SIG_FALSE,	"fsverity_signature=FALSE"},
 	{IPE_PROP_FSV_SIG_TRUE,		"fsverity_signature=TRUE"},
+	{IPE_PROP_DIG_CACHE_FSVERITY_DIGEST,	"dig_cache_fsverity_digest=%s"},
+	{IPE_PROP_DIG_CACHE_FSVERITY_SIG_FALSE,	"dig_cache_fsverity_signature=FALSE"},
+	{IPE_PROP_DIG_CACHE_FSVERITY_SIG_TRUE,	"dig_cache_fsverity_signature=TRUE"},
 	{IPE_PROP_INVALID,		NULL}
 };
 
@@ -313,6 +316,24 @@ static int parse_property(char *t, struct ipe_rule *r)
 	token = match_token(t, property_tokens, args);
 
 	switch (token) {
+	case IPE_PROP_DIG_CACHE_FSVERITY_DIGEST:
+		dup = match_strdup(&args[0]);
+		if (!dup) {
+			rc = -ENOMEM;
+			goto err;
+		}
+		/* No value means any digest list. */
+		if (!strcmp(dup, "ANY")) {
+			p->type = token;
+			break;
+		}
+		p->value = ipe_digest_parse(dup);
+		if (IS_ERR(p->value)) {
+			rc = PTR_ERR(p->value);
+			goto err;
+		}
+		p->type = token;
+		break;
 	case IPE_PROP_DMV_ROOTHASH:
 	case IPE_PROP_FSV_DIGEST:
 		dup = match_strdup(&args[0]);
@@ -326,6 +347,8 @@ static int parse_property(char *t, struct ipe_rule *r)
 			goto err;
 		}
 		fallthrough;
+	case IPE_PROP_DIG_CACHE_FSVERITY_SIG_FALSE:
+	case IPE_PROP_DIG_CACHE_FSVERITY_SIG_TRUE:
 	case IPE_PROP_BOOT_VERIFIED_FALSE:
 	case IPE_PROP_BOOT_VERIFIED_TRUE:
 	case IPE_PROP_DMV_SIG_FALSE:
@@ -348,6 +371,32 @@ out:
 err:
 	kfree(p);
 	goto out;
+}
+
+/**
+ * uses_digest_cache() - Determine if a rule has digest cache properties.
+ * @r: Supplies the rule to be checked.
+ *
+ * Return:
+ * * %false	- The rule has no digest cache properties
+ * * %true	- The rule has at least one digest cache property
+ */
+static bool uses_digest_cache(const struct ipe_rule *r)
+{
+	const struct ipe_prop *prop;
+
+	list_for_each_entry(prop, &r->props, next) {
+		switch (prop->type) {
+		case IPE_PROP_DIG_CACHE_FSVERITY_DIGEST:
+		case IPE_PROP_DIG_CACHE_FSVERITY_SIG_FALSE:
+		case IPE_PROP_DIG_CACHE_FSVERITY_SIG_TRUE:
+			return true;
+		default:
+			break;
+		}
+	}
+
+	return false;
 }
 
 /**
@@ -401,6 +450,16 @@ static int parse_rule(char *line, struct ipe_parsed_policy *p)
 		if (rc)
 			goto err;
 		first_token = false;
+	}
+
+	if (uses_digest_cache(r)) {
+		/* Digests of digest lists are not searched in digest caches. */
+		if (op == IPE_OP_DIGEST_LIST) {
+			rc = -EBADMSG;
+			goto err;
+		}
+
+		p->digest_cache_used = true;
 	}
 
 	action = parse_action(t);
