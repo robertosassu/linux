@@ -7,3 +7,5 @@ obj-$(CONFIG_DIGEST_CACHE_TLV_PARSER) += parsers/tlv.o
 
 digest_cache-y := main.o new.o sysfs.o htable.o parsers.o populate.o modsig.o \
 		  verif.o dir.o reset.o result.o
+
+digest_cache-$(CONFIG_BPF_LSM) += bpf.o
