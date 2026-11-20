@@ -11,6 +11,7 @@
 #include "eval.h"
 #include "policy.h"
 #include "audit.h"
+#include "digest_cache.h"
 
 static struct dentry *root __ro_after_init;
 struct dentry *policy_root __ro_after_init;
@@ -91,6 +92,9 @@ static ssize_t setenforce(struct file *f, const char __user *data,
 	if (new_value != old_value) {
 		ipe_audit_enforce(new_value, old_value);
 		WRITE_ONCE(enforce, new_value);
+		/* Reads of digest lists were not denied in permissive mode. */
+		if (new_value)
+			ipe_digest_cache_reset();
 	}
 
 	return len;

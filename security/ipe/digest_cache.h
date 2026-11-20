@@ -24,6 +24,9 @@
 void ipe_digest_cache_set_verif(struct file *file,
 				const struct ipe_eval_ctx *const ctx);
 void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx);
+bool ipe_digest_cache_reset_needed(const struct ipe_policy *old,
+				   const struct ipe_policy *new);
+void ipe_digest_cache_reset(void);
 #else
 static inline void
 ipe_digest_cache_set_verif(struct file *file,
@@ -32,6 +35,17 @@ ipe_digest_cache_set_verif(struct file *file,
 }
 
 static inline void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx)
+{
+}
+
+static inline bool
+ipe_digest_cache_reset_needed(const struct ipe_policy *old,
+			      const struct ipe_policy *new)
+{
+	return false;
+}
+
+static inline void ipe_digest_cache_reset(void)
 {
 }
 #endif /* CONFIG_IPE_PROP_DIGEST_CACHE */

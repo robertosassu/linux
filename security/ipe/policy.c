@@ -12,6 +12,7 @@
 #include "policy.h"
 #include "policy_parser.h"
 #include "audit.h"
+#include "digest_cache.h"
 
 /* lock for synchronizing writers across ipe policy */
 DEFINE_MUTEX(ipe_policy_lock);
@@ -122,9 +123,13 @@ int ipe_update_policy(struct inode *root, const char *text, size_t textlen,
 	ap = rcu_dereference_protected(ipe_active_policy,
 				       lockdep_is_held(&ipe_policy_lock));
 	if (old == ap) {
+		bool reset = ipe_digest_cache_reset_needed(old, new);
+
 		rcu_assign_pointer(ipe_active_policy, new);
 		mutex_unlock(&ipe_policy_lock);
 		ipe_audit_policy_activation(old, new);
+		if (reset)
+			ipe_digest_cache_reset();
 	} else {
 		mutex_unlock(&ipe_policy_lock);
 	}
@@ -222,6 +227,7 @@ err:
 int ipe_set_active_pol(const struct ipe_policy *p)
 {
 	struct ipe_policy *ap = NULL;
+	bool reset;
 
 	mutex_lock(&ipe_policy_lock);
 
@@ -236,9 +242,13 @@ int ipe_set_active_pol(const struct ipe_policy *p)
 		return -EINVAL;
 	}
 
+	reset = ipe_digest_cache_reset_needed(ap, p);
 	rcu_assign_pointer(ipe_active_policy, p);
 	ipe_audit_policy_activation(ap, p);
 	mutex_unlock(&ipe_policy_lock);
+
+	if (reset)
+		ipe_digest_cache_reset();
 
 	return 0;
 }

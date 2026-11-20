@@ -137,3 +137,66 @@ void ipe_digest_cache_build_ctx(struct ipe_eval_ctx *ctx)
 	ctx->dlist.algo = verif.algo;
 	memcpy(ctx->dlist.digest, verif.digest, sizeof(ctx->dlist.digest));
 }
+
+/**
+ * ipe_digest_list_default - Get the default action for op=DIGEST_LIST
+ * @p: Parsed policy
+ *
+ * Return: The default action of op=DIGEST_LIST if set (DEFAULT op=DIGEST_LIST
+ *	   action=...), the global default action otherwise.
+ */
+static enum ipe_action_type
+ipe_digest_list_default(const struct ipe_parsed_policy *p)
+{
+	const struct ipe_op_table *t = &p->rules[IPE_OP_DIGEST_LIST];
+
+	return (t->default_action != IPE_ACTION_INVALID) ?
+		t->default_action : p->global_default_action;
+}
+
+/**
+ * ipe_digest_cache_reset_needed - Check if digest caches must be reset
+ * @old: Policy active before the change (NULL if none)
+ * @new: Policy becoming active
+ *
+ * Determine if @old and @new could decide differently on reading digest
+ * lists (op=DIGEST_LIST), and thus if the digest caches must be reset. This is
+ * the case if either policy has op=DIGEST_LIST rules, or if they have
+ * different default actions for op=DIGEST_LIST. No active policy allows
+ * everything.
+ *
+ * Must be called with ipe_policy_lock held, since @old might be freed after
+ * it is released.
+ *
+ * Return: True if the digest caches must be reset, false otherwise.
+ */
+bool ipe_digest_cache_reset_needed(const struct ipe_policy *old,
+				   const struct ipe_policy *new)
+{
+	enum ipe_action_type old_action = IPE_ACTION_ALLOW;
+
+	if (!list_empty(&new->parsed->rules[IPE_OP_DIGEST_LIST].rules))
+		return true;
+
+	if (old) {
+		if (!list_empty(&old->parsed->rules[IPE_OP_DIGEST_LIST].rules))
+			return true;
+
+		old_action = ipe_digest_list_default(old->parsed);
+	}
+
+	return old_action != ipe_digest_list_default(new->parsed);
+}
+
+/**
+ * ipe_digest_cache_reset - Reset the digest caches
+ *
+ * Request the Integrity Digest Cache to recreate all digest caches, so that
+ * the digest lists are read again, and IPE evaluates the reads with the
+ * current policy and enforcement mode. Must be called after the change is
+ * visible, so that digest caches created after the reset observe it.
+ */
+void ipe_digest_cache_reset(void)
+{
+	digest_cache_reset_all();
+}
